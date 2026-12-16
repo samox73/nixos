@@ -30,7 +30,7 @@ let
     ipykernel     # the python kernel euporie drives
     numpy
     scipy
-    (matplotlib.override { enableTk = true; })  # inline by default; `%matplotlib tk` = popup fallback
+    matplotlib    # inline by default; `%matplotlib tk` = popup fallback (Tk is on by default)
   ]);
   # A dedicated kernelspec whose kernel preloads phy_startup.py at boot. euporie
   # can't print at kernel start, so the constants table is exposed as `consts`.
@@ -67,6 +67,7 @@ in {
     ./modules/rofi.nix
     ./modules/mako.nix
     ./modules/ai.nix
+    ./modules/jupyter-kernels.nix
   ];
 
   home.stateVersion = "25.11";
@@ -114,8 +115,8 @@ in {
     sioyek
     tdf
 
-    zotero
     kdePackages.okular
+    kdePackages.konsole
     slurp
     hyprshot
     wl-clipboard
@@ -129,7 +130,10 @@ in {
     loupe
     mpv
     mcp-nixos
+
     texliveFull
+    pympress
+
     networkmanagerapplet  # nm-connection-editor GUI for WPA-Enterprise (eduroam)
     pavucontrol
     ueberzugpp            # for image previews in yazi file browser
@@ -170,6 +174,7 @@ in {
     glow
     nix-search-cli
     pkgs-unstable.rtk
+    pkgs-unstable.zapp  # ZSA keyboard flashing CLI
 
     # Android development
     androidComposition.androidsdk  # sdkmanager, adb, platform-tools, cmdline-tools
@@ -207,7 +212,6 @@ in {
     python3Packages.jupytext
     pyright      # Python LSP server
     ruff         # Python formatter, linter, and import sorter
-    jetbrains.pycharm
     pkgs-unstable.uv
 
     # Rust development
@@ -284,6 +288,59 @@ in {
       };
     };
   };
+
+  # Greek via Compose (Caps Lock), g, <letter>; TeX-like mnemonics
+  home.file.".XCompose".text = ''
+    include "%L"
+    <Multi_key> <g> <a> : "α"
+    <Multi_key> <g> <A> : "Α"
+    <Multi_key> <g> <b> : "β"
+    <Multi_key> <g> <B> : "Β"
+    <Multi_key> <g> <g> : "γ"
+    <Multi_key> <g> <G> : "Γ"
+    <Multi_key> <g> <d> : "δ"
+    <Multi_key> <g> <D> : "Δ"
+    <Multi_key> <g> <e> : "ε"
+    <Multi_key> <g> <E> : "Ε"
+    <Multi_key> <g> <z> : "ζ"
+    <Multi_key> <g> <Z> : "Ζ"
+    <Multi_key> <g> <h> : "η"
+    <Multi_key> <g> <H> : "Η"
+    <Multi_key> <g> <q> : "θ"
+    <Multi_key> <g> <Q> : "Θ"
+    <Multi_key> <g> <i> : "ι"
+    <Multi_key> <g> <I> : "Ι"
+    <Multi_key> <g> <k> : "κ"
+    <Multi_key> <g> <K> : "Κ"
+    <Multi_key> <g> <l> : "λ"
+    <Multi_key> <g> <L> : "Λ"
+    <Multi_key> <g> <m> : "μ"
+    <Multi_key> <g> <M> : "Μ"
+    <Multi_key> <g> <n> : "ν"
+    <Multi_key> <g> <N> : "Ν"
+    <Multi_key> <g> <x> : "ξ"
+    <Multi_key> <g> <X> : "Ξ"
+    <Multi_key> <g> <o> : "ο"
+    <Multi_key> <g> <O> : "Ο"
+    <Multi_key> <g> <p> : "π"
+    <Multi_key> <g> <P> : "Π"
+    <Multi_key> <g> <r> : "ρ"
+    <Multi_key> <g> <R> : "Ρ"
+    <Multi_key> <g> <s> : "σ"
+    <Multi_key> <g> <S> : "Σ"
+    <Multi_key> <g> <t> : "τ"
+    <Multi_key> <g> <T> : "Τ"
+    <Multi_key> <g> <u> : "υ"
+    <Multi_key> <g> <U> : "Υ"
+    <Multi_key> <g> <f> : "φ"
+    <Multi_key> <g> <F> : "Φ"
+    <Multi_key> <g> <c> : "χ"
+    <Multi_key> <g> <C> : "Χ"
+    <Multi_key> <g> <y> : "ψ"
+    <Multi_key> <g> <Y> : "Ψ"
+    <Multi_key> <g> <w> : "ω"
+    <Multi_key> <g> <W> : "Ω"
+  '';
 
   home.file.".config/mozilla/firefox/profiles.ini".force = true;
 

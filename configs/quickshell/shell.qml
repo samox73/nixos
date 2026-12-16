@@ -17,7 +17,7 @@ ShellRoot {
     property var memoryHistory: []
     property var weather: ({ temperature: "--", feelsLike: "--", description: "Unavailable", humidity: "--", wind: "--" })
     property var forecast: []
-    property string weatherText: "Vienna: --"
+    property string weatherText: "--°C"
     property var activeNetwork: null
     property string networkIp: "--"
     property var wifiNetworks: []
@@ -29,17 +29,42 @@ ShellRoot {
     property bool shortcutSearchActive: false
     property string shortcutSearch: ""
     property var shortcuts: []
+    property int shortcutPage: 0
+    // Compose sequences (Caps Lock = Compose, Greek table in ~/.XCompose); not Hyprland binds
+    readonly property var composeShortcuts: {
+        const entry = (label, description, group) => ({ label: `Caps ${label}`, description, group, submap: "" });
+        const names = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa", "lambda", "mu",
+            "nu", "xi", "omicron", "pi", "rho", "sigma", "tau", "upsilon", "phi", "chi", "psi", "omega"];
+        const keys = "abgdezhqiklmnxoprstufcyw", lower = "αβγδεζηθικλμνξοπρστυφχψω", upper = "ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ";
+        const out = [];
+        names.forEach((name, i) => {
+            out.push(entry(`g ${keys[i]}`, `${lower[i]}  small ${name}`, "greekLower"));
+            out.push(entry(`g ${keys[i].toUpperCase()}`, `${upper[i]}  capital ${name}`, "greekUpper"));
+        });
+        for (let i = 0; i < 10; i++)
+            out.push(entry(`^ ${i}`, `${"⁰¹²³⁴⁵⁶⁷⁸⁹"[i]}  superscript ${i}`, "scripts"));
+        for (let i = 0; i < 10; i++)
+            out.push(entry(`_ ${i}`, `${"₀₁₂₃₄₅₆₇₈₉"[i]}  subscript ${i}`, "scripts"));
+        for (const letter of "aouAOU")
+            out.push(entry(`" ${letter}`, `${"äöüÄÖÜ"["aouAOU".indexOf(letter)]}  ${letter} umlaut`, "german"));
+        out.push(entry("s s", "ß  sharp s / eszett", "german"));
+        return out;
+    }
     readonly property string shortcutSearchQuery: shortcutSearch.trim()
     readonly property var filteredShortcuts: shortcutSearchQuery === ""
         ? shortcuts
         : shortcuts.filter(binding => shortcutMatches(binding, shortcutSearchQuery))
     readonly property var shortcutGroups: [
-        { title: "Windows & Focus", column: 0, shortcuts: filteredShortcuts.filter(binding => shortcutGroup(binding) === "windows") },
-        { title: "Applications", column: 0, shortcuts: filteredShortcuts.filter(binding => shortcutGroup(binding) === "applications") },
-        { title: "Workspaces", column: 1, shortcuts: filteredShortcuts.filter(binding => shortcutGroup(binding) === "workspaces") },
-        { title: "Custom", column: 1, shortcuts: filteredShortcuts.filter(binding => shortcutGroup(binding) === "custom") },
-        { title: "Layout & Groups", column: 2, shortcuts: filteredShortcuts.filter(binding => shortcutGroup(binding) === "layout") },
-        { title: "System & Media", column: 2, shortcuts: filteredShortcuts.filter(binding => shortcutGroup(binding) === "system") }
+        { page: 0, title: "Windows & Focus", column: 0, shortcuts: filteredShortcuts.filter(binding => shortcutGroup(binding) === "windows") },
+        { page: 0, title: "Applications", column: 0, shortcuts: filteredShortcuts.filter(binding => shortcutGroup(binding) === "applications") },
+        { page: 0, title: "Workspaces", column: 1, shortcuts: filteredShortcuts.filter(binding => shortcutGroup(binding) === "workspaces") },
+        { page: 0, title: "Custom", column: 1, shortcuts: filteredShortcuts.filter(binding => shortcutGroup(binding) === "custom") },
+        { page: 0, title: "Layout & Groups", column: 2, shortcuts: filteredShortcuts.filter(binding => shortcutGroup(binding) === "layout") },
+        { page: 0, title: "System & Media", column: 2, shortcuts: filteredShortcuts.filter(binding => shortcutGroup(binding) === "system") },
+        { page: 1, title: "Greek lowercase", column: 0, shortcuts: filteredShortcuts.filter(binding => shortcutGroup(binding) === "greekLower") },
+        { page: 1, title: "Greek uppercase", column: 1, shortcuts: filteredShortcuts.filter(binding => shortcutGroup(binding) === "greekUpper") },
+        { page: 1, title: "Super- & subscripts", column: 2, shortcuts: filteredShortcuts.filter(binding => shortcutGroup(binding) === "scripts") },
+        { page: 1, title: "German", column: 2, shortcuts: filteredShortcuts.filter(binding => shortcutGroup(binding) === "german") }
     ]
     readonly property var audioSink: Pipewire.defaultAudioSink
     readonly property var battery: UPower.displayDevice
@@ -47,7 +72,57 @@ ShellRoot {
     readonly property var spotifyPlayer: [...Mpris.players.values].find(player =>
         player.dbusName.toLowerCase().includes("spotify")
         || player.identity.toLowerCase().includes("spotify")) ?? null
-    readonly property string healthText: `CPU ${health.cpu ?? "--"}%  ${health.temperature ?? "--"}°  RAM ${health.memory ?? "--"}%`
+    readonly property string healthText: `${dim("CPU")} ${percent(health.cpu)}${gap}${dim("RAM")} ${percent(health.memory)}${gap}`
+        + `${dim("󰔏")} ${tint(severity(health.temperature, 80, 90), `${health.temperature ?? "--"}°`)}`
+
+    // Bar labels are Text.StyledText: anything user-controlled must go through escapeHtml,
+    // and runs of whitespace collapse, so wider gaps need &nbsp;.
+    readonly property string gap: "&nbsp;&nbsp;"
+
+    function tint(color, text): string {
+        return `<font color="${color}">${text}</font>`;
+    }
+
+    function dim(text): string {
+        return tint("#9da9a0", text);
+    }
+
+    function severity(value, warning, critical): string {
+        return value >= critical ? "#e67e80" : value >= warning ? "#dbbc7f" : "#d3c6aa";
+    }
+
+    // Padded to a fixed width so the widgets to the right don't shift on every sample.
+    function percent(value): string {
+        const text = `${value ?? "--"}%`;
+        return tint(severity(value, 70, 90), "&nbsp;".repeat(Math.max(0, 3 - text.length)) + text);
+    }
+
+    function batteryIcon(): string {
+        const level = battery.percentage;
+        if (!UPower.onBattery)
+            return tint("#a7c080", "󰂄");
+        const icon = level >= 0.95 ? "󰁹" : String.fromCodePoint(0xF007A + Math.min(8, Math.floor(level * 10)));
+        return tint(level <= 0.2 ? "#e67e80" : level <= 0.35 ? "#dbbc7f" : "#9da9a0", icon);
+    }
+
+    function wifiIcon(signal): string {
+        return String.fromCodePoint(0xF091F + 3 * Math.min(3, Math.floor(signal / 25)));
+    }
+
+    // wttr.in (WWO) weather codes; anything unlisted is some form of rain or sleet.
+    function weatherIcon(code): string {
+        const groups = [
+            [0xF0599, [113]],
+            [0xF0595, [116]],
+            [0xF0590, [119, 122]],
+            [0xF0591, [143, 248, 260]],
+            [0xF0593, [200, 386, 389, 392, 395]],
+            [0xF0598, [179, 227, 230, 323, 326, 329, 332, 335, 338, 368, 371]]
+        ];
+        const match = groups.find(group => group[1].includes(code));
+        return String.fromCodePoint(match === undefined ? 0xF0597 : match[0]);
+    }
+
     function updateHealth(data): void {
         try {
             const sample = JSON.parse(data);
@@ -76,7 +151,7 @@ ShellRoot {
                 max: day.maxtempC,
                 description: day.hourly[4].weatherDesc[0].value
             }));
-            weatherText = `Vienna: ${current.temp_C}°C`;
+            weatherText = `${dim(weatherIcon(Number(current.weatherCode)))}${gap}${current.temp_C}°C`;
         } catch (error) {
             console.warn(`Invalid weather report: ${error}`);
         }
@@ -168,6 +243,7 @@ ShellRoot {
     }
 
     function shortcutLabel(binding): string {
+        if (binding.label) return binding.label;
         const keys = [];
         if (binding.modmask & 64) keys.push("Super");
         if (binding.modmask & 4) keys.push("Ctrl");
@@ -204,6 +280,7 @@ ShellRoot {
     }
 
     function shortcutGroup(binding): string {
+        if (binding.group) return binding.group;
         if (["workspace", "hy3:movetoworkspace", "movecurrentworkspacetomonitor"].includes(binding.dispatcher)
             || binding.description === "Move all windows to another workspace")
             return "workspaces";
@@ -248,6 +325,7 @@ ShellRoot {
             closeShortcutOverlay();
         } else {
             resetShortcutSearch();
+            shortcutPage = 0;
             shortcutOverlayVisible = true;
             shortcutProcess.running = true;
         }
@@ -279,7 +357,7 @@ ShellRoot {
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
-                    root.shortcuts = JSON.parse(text).filter(binding => binding.has_description);
+                    root.shortcuts = JSON.parse(text).filter(binding => binding.has_description).concat(root.composeShortcuts);
                 } catch (error) {
                     console.warn(`Invalid Hyprland shortcut list: ${error}`);
                 }
@@ -390,7 +468,9 @@ ShellRoot {
 
             screen: modelData
             color: "transparent"
-            implicitHeight: 32
+            // The top 10px are padding inside the window (not a margin) so that
+            // buttons stay clickable with the pointer slammed against the screen edge.
+            implicitHeight: 42
 
             anchors {
                 top: true
@@ -399,15 +479,14 @@ ShellRoot {
             }
 
             margins {
-                top: 10
                 left: 10
                 right: 10
             }
 
             mask: Region {
-                Region { item: leftIsland }
-                Region { item: workspaceIsland }
-                Region { item: rightIsland }
+                Region { x: leftIsland.x; width: leftIsland.width; height: bar.height }
+                Region { x: workspaceIsland.x; width: workspaceIsland.width; height: bar.height }
+                Region { x: rightIsland.x; width: rightIsland.width; height: bar.height }
             }
 
             function isPersonalWifi(network): bool {
@@ -507,12 +586,12 @@ ShellRoot {
             Rectangle {
                 id: leftIsland
                 anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
+                anchors.bottom: parent.bottom
                 width: leftContent.implicitWidth + 24
                 height: 32
                 radius: 10
                 color: "#2d353b"
-                border.color: "#a7c080"
+                border.color: "#4f585e"
                 border.width: 1
 
                 Row {
@@ -523,7 +602,7 @@ ShellRoot {
                     BarButton {
                         id: batteryButton
                         visible: root.battery.ready && root.battery.isLaptopBattery
-                        text: `${UPower.onBattery ? "󰁹" : "󰂄"} ${Math.round(root.battery.percentage * 100)}%`
+                        text: `${root.batteryIcon()} ${Math.round(root.battery.percentage * 100)}%`
                         active: batteryPopup.visible
                         onClicked: bar.togglePopup(batteryPopup)
                     }
@@ -542,8 +621,8 @@ ShellRoot {
                     BarButton {
                         id: networkButton
                         text: root.activeNetwork === null
-                            ? "󰖪 Disconnected"
-                            : `${root.activeNetwork.wifi ? "󰖩" : "󰈀"} ${root.activeNetwork.name}`
+                            ? root.tint("#e67e80", "󰖪 Offline")
+                            : `${root.dim(root.activeNetwork.wifi ? "󰖩" : "󰈀")}${root.gap}${root.escapeHtml(root.activeNetwork.name)}`
                         active: networkPopup.visible
                         onClicked: bar.togglePopup(networkPopup)
                     }
@@ -552,11 +631,9 @@ ShellRoot {
 
                     BarButton {
                         id: audioButton
-                        text: root.audioSink === null
-                            ? "󰖁 --"
-                            : root.audioSink.audio.muted
-                                ? "MUTE"
-                                : `󰕾 ${Math.round(root.audioSink.audio.volume * 100)}%`
+                        text: root.audioSink === null || root.audioSink.audio.muted
+                            ? root.dim("󰖁 muted")
+                            : `${root.dim("󰕾")}${root.gap}${Math.round(root.audioSink.audio.volume * 100)}%`
                         active: audioPopup.visible
                         onClicked: bar.togglePopup(audioPopup)
                         onScrolled: direction => {
@@ -571,8 +648,8 @@ ShellRoot {
                     BarButton {
                         id: bluetoothButton
                         text: root.bluetoothAdapter === null || !root.bluetoothAdapter.enabled
-                            ? "󰂲"
-                            : `󰂯${bar.connectedBluetoothDevices > 0 ? ` ${bar.connectedBluetoothDevices}` : ""}`
+                            ? root.dim("󰂲")
+                            : `${root.dim("󰂯")}${bar.connectedBluetoothDevices > 0 ? ` ${bar.connectedBluetoothDevices}` : ""}`
                         active: bluetoothPopup.visible
                         onClicked: bar.togglePopup(bluetoothPopup)
                     }
@@ -597,17 +674,22 @@ ShellRoot {
                         font.bold: true
                     }
 
-                    BarText { text: `Charge ${Math.round(root.battery.percentage * 100)}%` }
-                    BarText { text: `State ${UPowerDeviceState.toString(root.battery.state).replace(/([a-z])([A-Z])/g, "$1 $2")}` }
-                    BarText {
-                        text: root.battery.state === UPowerDeviceState.FullyCharged
-                            ? "Remaining Fully charged"
-                            : `Remaining ${root.formatDuration(root.battery.state === UPowerDeviceState.Charging
-                                || root.battery.state === UPowerDeviceState.PendingCharge
-                                ? root.battery.timeToFull : root.battery.timeToEmpty)}`
+                    FieldText { label: "Charge"; value: `${Math.round(root.battery.percentage * 100)}%` }
+                    FieldText {
+                        label: "State"
+                        value: UPowerDeviceState.toString(root.battery.state).replace(/([a-z])([A-Z])/g, "$1 $2")
                     }
-                    BarText {
-                        text: `Health ${root.battery.healthSupported ? `${Math.round(root.battery.healthPercentage * 100)}%` : "Unavailable"}`
+                    FieldText {
+                        label: "Remaining"
+                        value: root.battery.state === UPowerDeviceState.FullyCharged
+                            ? "Fully charged"
+                            : root.formatDuration(root.battery.state === UPowerDeviceState.Charging
+                                || root.battery.state === UPowerDeviceState.PendingCharge
+                                ? root.battery.timeToFull : root.battery.timeToEmpty)
+                    }
+                    FieldText {
+                        label: "Health"
+                        value: root.battery.healthSupported ? `${Math.round(root.battery.healthPercentage * 100)}%` : "Unavailable"
                     }
                 }
             }
@@ -626,8 +708,8 @@ ShellRoot {
                     spacing: 12
 
                     BarText {
-                        text: "System Health (last 10 minutes)"
-                        font.bold: true
+                        text: `<b>System</b>${root.gap}${root.dim("last 10 min")}`
+                        textFormat: Text.StyledText
                     }
 
                     UsageGraph {
@@ -645,11 +727,13 @@ ShellRoot {
                         label: "RAM"
                         value: root.health.memory
                         values: root.memoryHistory
-                        accent: "#dbbc7f"
+                        accent: "#d699b6"
                     }
 
-                    BarText {
-                        text: `Temperature ${root.health.temperature ?? "--"}°C    Disk ${root.health.disk ?? "--"}%`
+                    Row {
+                        spacing: 24
+                        FieldText { label: "Temperature"; value: `${root.health.temperature ?? "--"}°C` }
+                        FieldText { label: "Disk"; value: `${root.health.disk ?? "--"}%` }
                     }
                 }
             }
@@ -660,7 +744,7 @@ ShellRoot {
                 tabButton: networkButton
                 tabXInBar: leftIsland.x + leftContent.x + networkButton.x
                 implicitWidth: 380
-                bodyHeight: 430
+                bodyHeight: networkPopupLayout.implicitHeight + 32
 
                 Column {
                     id: networkPopupLayout
@@ -683,9 +767,9 @@ ShellRoot {
 
                         ActionButton {
                             id: wifiToggle
-                            width: 86
+                            width: 130
                             enabled: root.wifiHardwareEnabled && !wifiToggleProcess.running
-                            text: root.wifiEnabled ? "Wi-Fi off" : "Wi-Fi on"
+                            text: root.wifiEnabled ? "Turn Wi-Fi off" : "Turn Wi-Fi on"
                             onClicked: {
                                 root.wifiToggleTarget = !root.wifiEnabled;
                                 wifiToggleProcess.exec(["nmcli", "radio", "wifi",
@@ -704,7 +788,7 @@ ShellRoot {
 
                     ListView {
                         width: parent.width
-                        height: bar.pendingWifiNetwork === null ? 250 : 168
+                        height: 40 * Math.max(1, Math.min(6, root.wifiNetworks.length))
                         clip: true
                         model: ScriptModel { values: root.wifiNetworks }
 
@@ -722,7 +806,7 @@ ShellRoot {
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.leftMargin: 8
                                 anchors.rightMargin: 10
-                                text: `${modelData.security === "--" ? "" : "󰌾 "}${modelData.name}`
+                                text: `${root.wifiIcon(modelData.signal)}  ${modelData.name}${modelData.security === "--" ? "" : "  󰌾"}`
                                 elide: Text.ElideRight
                             }
 
@@ -734,8 +818,8 @@ ShellRoot {
                                 text: modelData.connected ? "Connected"
                                     : bar.connectingWifiNetwork !== null
                                         && bar.connectingWifiNetwork.name === modelData.name ? "Connecting…"
-                                    : `${modelData.signal}%`
-                                color: modelData.connected ? "#a7c080" : "#d3c6aa"
+                                    : ""
+                                color: modelData.connected ? "#a7c080" : "#9da9a0"
                             }
 
                             MouseArea {
@@ -753,7 +837,7 @@ ShellRoot {
                             visible: root.wifiNetworks.length === 0
                             text: !root.wifiHardwareEnabled ? "No Wi-Fi adapter"
                                 : root.wifiEnabled ? "Scanning…" : "Wi-Fi is off"
-                            color: "#859289"
+                            color: "#9da9a0"
                         }
                     }
 
@@ -779,10 +863,10 @@ ShellRoot {
                             placeholderText: "Wi-Fi password"
                             text: bar.wifiPassword
                             color: "#d3c6aa"
-                            placeholderTextColor: "#859289"
+                            placeholderTextColor: "#9da9a0"
                             selectionColor: "#a7c080"
                             selectedTextColor: "#2d353b"
-                            font.family: "JetBrainsMonoNL Nerd Font Mono"
+                            font.family: "JetBrainsMonoNL Nerd Font"
                             font.pixelSize: 13
                             onTextEdited: bar.wifiPassword = text
                             onAccepted: bar.submitWifiPassword()
@@ -957,7 +1041,7 @@ ShellRoot {
                             anchors.centerIn: parent
                             visible: bar.pairedBluetoothDevices.length === 0
                             text: "No paired devices"
-                            color: "#859289"
+                            color: "#9da9a0"
                         }
                 }
             }
@@ -965,16 +1049,16 @@ ShellRoot {
             Rectangle {
                 id: workspaceIsland
                 anchors.horizontalCenter: parent.horizontalCenter
-                anchors.verticalCenter: parent.verticalCenter
-                width: workspaceRow.implicitWidth + 8
+                anchors.bottom: parent.bottom
+                width: centerContent.implicitWidth + 8
                 height: 32
                 radius: 10
                 color: "#2d353b"
-                border.color: "#a7c080"
+                border.color: "#4f585e"
                 border.width: 1
 
                 Row {
-                    id: workspaceRow
+                    id: centerContent
                     anchors.centerIn: parent
                     spacing: 4
 
@@ -1001,8 +1085,8 @@ ShellRoot {
                             Text {
                                 anchors.centerIn: parent
                                 text: modelData.name
-                                color: modelData.active ? "#2d353b" : "#d3c6aa"
-                                font.family: "JetBrainsMonoNL Nerd Font Mono"
+                                color: modelData.active ? "#2d353b" : modelData.urgent ? "#e67e80" : "#d3c6aa"
+                                font.family: "JetBrainsMonoNL Nerd Font"
                                 font.pixelSize: 13
                                 font.bold: modelData.active
                             }
@@ -1010,6 +1094,8 @@ ShellRoot {
                             MouseArea {
                                 id: workspaceMouse
                                 anchors.fill: parent
+                                anchors.topMargin: -14
+                                anchors.bottomMargin: -4
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: modelData.activate()
@@ -1022,12 +1108,12 @@ ShellRoot {
             Rectangle {
                 id: rightIsland
                 anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
+                anchors.bottom: parent.bottom
                 width: rightContent.implicitWidth + 24
                 height: 32
                 radius: 10
                 color: "#2d353b"
-                border.color: "#a7c080"
+                border.color: "#4f585e"
                 border.width: 1
 
                 Row {
@@ -1041,13 +1127,14 @@ ShellRoot {
                         text: {
                             if (root.spotifyPlayer === null)
                                 return "";
-                            const title = root.spotifyPlayer.trackTitle || "Spotify";
-                            const shortTitle = title.length > 28 ? `${title.slice(0, 27)}…` : title;
+                            const shorten = text => root.escapeHtml(text.length > 28 ? `${text.slice(0, 27)}…` : text);
                             const state = root.spotifyPlayer.playbackState === MprisPlaybackState.Playing
                                 ? "󰐊" : root.spotifyPlayer.playbackState === MprisPlaybackState.Paused ? "󰏤" : "󰓛";
-                            const volume = root.spotifyPlayer.volumeSupported
-                                ? `${Math.round(root.spotifyPlayer.volume * 100)}%` : "--";
-                            return `${state} ${shortTitle}  󰕾 ${volume}`;
+                            const artist = root.spotifyPlayer.trackArtist
+                                ? `${root.gap}${root.dim(shorten(root.spotifyPlayer.trackArtist))}` : "";
+                            const volume = hovered && root.spotifyPlayer.volumeSupported
+                                ? `${root.gap}${root.dim("󰕾")} ${Math.round(root.spotifyPlayer.volume * 100)}%` : "";
+                            return `${root.dim(state)} ${shorten(root.spotifyPlayer.trackTitle || "Spotify")}${artist}${volume}`;
                         }
                         active: spotifyPopup.visible
                         onClicked: bar.togglePopup(spotifyPopup)
@@ -1061,19 +1148,19 @@ ShellRoot {
                     WidgetSeparator { visible: spotifyButton.visible }
 
                     BarButton {
-                        id: clockButton
-                        text: Qt.formatDateTime(clock.date, "ddd dd MMM HH:mm:ss")
-                        active: calendarPopup.visible
-                        onClicked: bar.togglePopup(calendarPopup)
+                        id: weatherButton
+                        text: root.weatherText
+                        active: weatherPopup.visible
+                        onClicked: bar.togglePopup(weatherPopup)
                     }
 
                     WidgetSeparator {}
 
                     BarButton {
-                        id: weatherButton
-                        text: root.weatherText
-                        active: weatherPopup.visible
-                        onClicked: bar.togglePopup(weatherPopup)
+                        id: clockButton
+                        text: `${root.dim(Qt.formatDateTime(clock.date, "ddd dd MMM"))}${root.gap}<b>${Qt.formatDateTime(clock.date, "HH:mm:ss")}</b>`
+                        active: calendarPopup.visible
+                        onClicked: bar.togglePopup(calendarPopup)
                     }
                 }
             }
@@ -1124,7 +1211,7 @@ ShellRoot {
                                     anchors.centerIn: parent
                                     visible: spotifyCover.status !== Image.Ready
                                     text: "󰝚"
-                                    color: "#859289"
+                                    color: "#9da9a0"
                                     font.pixelSize: 42
                                 }
                             }
@@ -1156,7 +1243,7 @@ ShellRoot {
                                     width: parent.width
                                     visible: root.spotifyPlayer !== null && root.spotifyPlayer.trackAlbum !== ""
                                     text: root.spotifyPlayer === null ? "" : `Album  ${root.spotifyPlayer.trackAlbum}`
-                                    color: "#859289"
+                                    color: "#9da9a0"
                                     wrapMode: Text.Wrap
                                     maximumLineCount: 3
                                     elide: Text.ElideRight
@@ -1175,13 +1262,13 @@ ShellRoot {
                                 BarText {
                                     anchors.left: parent.left
                                     text: root.formatTrackTime(root.spotifyPlayer === null ? 0 : root.spotifyPlayer.position)
-                                    color: "#859289"
+                                    color: "#9da9a0"
                                 }
 
                                 BarText {
                                     anchors.right: parent.right
                                     text: root.formatTrackTime(root.spotifyPlayer === null ? 0 : root.spotifyPlayer.length)
-                                    color: "#859289"
+                                    color: "#9da9a0"
                                 }
                             }
 
@@ -1361,7 +1448,7 @@ ShellRoot {
                                     anchors.centerIn: parent
                                     text: model.day
                                     color: model.today ? "#2d353b"
-                                        : model.month === monthGrid.month ? "#d3c6aa" : "#859289"
+                                        : model.month === monthGrid.month ? "#d3c6aa" : "#9da9a0"
                                     font.bold: model.today
                                 }
                             }
@@ -1397,8 +1484,11 @@ ShellRoot {
                             font.bold: true
                             elide: Text.ElideRight
                         }
-                        BarText {
-                            text: `Feels ${root.weather.feelsLike}°C  Humidity ${root.weather.humidity}%  Wind ${root.weather.wind} km/h`
+                        Row {
+                            spacing: 16
+                            FieldText { label: "Feels"; value: `${root.weather.feelsLike}°C` }
+                            FieldText { label: "Humidity"; value: `${root.weather.humidity}%` }
+                            FieldText { label: "Wind"; value: `${root.weather.wind} km/h` }
                         }
                         BarText {
                             text: "Short forecast"
@@ -1432,7 +1522,7 @@ ShellRoot {
                         BarText {
                             visible: root.forecast.length === 0
                             text: "Forecast unavailable"
-                            color: "#859289"
+                            color: "#9da9a0"
                         }
                 }
             }
@@ -1473,6 +1563,14 @@ ShellRoot {
                         if (event.key === Qt.Key_Slash && event.modifiers === Qt.NoModifier) {
                             root.shortcutSearchActive = true;
                             shortcutSearchField.forceActiveFocus();
+                        } else if (event.key === Qt.Key_J || event.key === Qt.Key_Down) {
+                            shortcutFlick.scrollBy(130);
+                        } else if (event.key === Qt.Key_K || event.key === Qt.Key_Up) {
+                            shortcutFlick.scrollBy(-130);
+                        } else if (event.key === Qt.Key_L || event.key === Qt.Key_Right) {
+                            root.shortcutPage = 1;
+                        } else if (event.key === Qt.Key_H || event.key === Qt.Key_Left) {
+                            root.shortcutPage = 0;
                         } else {
                             root.closeShortcutOverlay();
                         }
@@ -1507,8 +1605,8 @@ ShellRoot {
                         anchors.verticalCenter: shortcutTitle.verticalCenter
                         anchors.rightMargin: 24
                         visible: !root.shortcutSearchActive
-                        text: "Press / to search · any other key or click to close"
-                        color: "#859289"
+                        text: `Page ${root.shortcutPage + 1}/2 (Compose = Caps Lock on page 2) · h/l page · j/k scroll · / search · any other key closes`
+                        color: "#9da9a0"
                     }
 
                     TextField {
@@ -1524,10 +1622,10 @@ ShellRoot {
                         placeholderText: "Search keys or effects…"
                         text: root.shortcutSearch
                         color: "#d3c6aa"
-                        placeholderTextColor: "#859289"
+                        placeholderTextColor: "#9da9a0"
                         selectionColor: "#a7c080"
                         selectedTextColor: "#2d353b"
-                        font.family: "JetBrainsMonoNL Nerd Font Mono"
+                        font.family: "JetBrainsMonoNL Nerd Font"
                         font.pixelSize: 13
                         onTextEdited: root.shortcutSearch = text
                         Keys.onEscapePressed: event => {
@@ -1544,8 +1642,8 @@ ShellRoot {
                         }
                     }
 
-                    Row {
-                        id: shortcutColumns
+                    Flickable {
+                        id: shortcutFlick
                         anchors.top: shortcutTitle.bottom
                         anchors.left: parent.left
                         anchors.right: parent.right
@@ -1554,65 +1652,83 @@ ShellRoot {
                         anchors.leftMargin: 24
                         anchors.rightMargin: 24
                         anchors.bottomMargin: 18
-                        spacing: 32
+                        clip: true
+                        contentHeight: shortcutColumns.height
 
-                        Repeater {
-                            model: ScriptModel { values: [0, 1, 2] }
+                        function scrollBy(delta): void {
+                            contentY = Math.max(0, Math.min(contentHeight - height, contentY + delta));
+                        }
 
-                            Column {
-                                id: shortcutColumn
-                                required property int modelData
-                                width: (shortcutColumns.width - shortcutColumns.spacing * 2) / 3
-                                spacing: 14
+                        Connections {
+                            target: root
+                            function onShortcutPageChanged() { shortcutFlick.contentY = 0; }
+                            function onShortcutSearchQueryChanged() { shortcutFlick.contentY = 0; }
+                        }
 
-                                Repeater {
-                                    model: ScriptModel {
-                                        values: root.shortcutGroups.filter(group =>
-                                            group.column === shortcutColumn.modelData && group.shortcuts.length > 0)
-                                    }
+                        Row {
+                            id: shortcutColumns
+                            width: shortcutFlick.width
+                            spacing: 32
 
-                                    Column {
-                                        id: shortcutGroupColumn
-                                        required property var modelData
-                                        width: shortcutColumn.width
-                                        spacing: 2
+                            Repeater {
+                                model: ScriptModel { values: [0, 1, 2] }
 
-                                        BarText {
-                                            width: parent.width
-                                            height: 24
-                                            text: shortcutGroupColumn.modelData.title
-                                            color: "#7fbbb3"
-                                            font.bold: true
-                                            font.pixelSize: 14
+                                Column {
+                                    id: shortcutColumn
+                                    required property int modelData
+                                    width: (shortcutColumns.width - shortcutColumns.spacing * 2) / 3
+                                    spacing: 14
+
+                                    Repeater {
+                                        model: ScriptModel {
+                                            values: root.shortcutGroups.filter(group =>
+                                                group.column === shortcutColumn.modelData && group.shortcuts.length > 0
+                                                && (root.shortcutSearchQuery !== "" || group.page === root.shortcutPage))
                                         }
 
-                                        Repeater {
-                                            model: ScriptModel { values: shortcutGroupColumn.modelData.shortcuts }
+                                        Column {
+                                            id: shortcutGroupColumn
+                                            required property var modelData
+                                            width: shortcutColumn.width
+                                            spacing: 2
 
-                                            Item {
-                                                id: shortcutRow
-                                                required property var modelData
-                                                width: shortcutGroupColumn.width
-                                                height: 26
+                                            BarText {
+                                                width: parent.width
+                                                height: 24
+                                                text: shortcutGroupColumn.modelData.title
+                                                color: "#7fbbb3"
+                                                font.bold: true
+                                                font.pixelSize: 14
+                                            }
 
-                                                BarText {
-                                                    anchors.left: parent.left
-                                                    width: 180
-                                                    text: root.highlightMatch(root.shortcutLabel(shortcutRow.modelData),
-                                                        root.shortcutSearchQuery.replace(/\s/g, ""))
-                                                    textFormat: Text.RichText
-                                                    color: "#a7c080"
-                                                    font.bold: true
-                                                }
+                                            Repeater {
+                                                model: ScriptModel { values: shortcutGroupColumn.modelData.shortcuts }
 
-                                                BarText {
-                                                    anchors.left: parent.left
-                                                    anchors.right: parent.right
-                                                    anchors.leftMargin: 190
-                                                    text: `${root.highlightMatch(shortcutRow.modelData.description, root.shortcutSearchQuery)}`
-                                                        + (shortcutRow.modelData.submap === "" ? "" : `  [${shortcutRow.modelData.submap}]`)
-                                                    textFormat: Text.RichText
-                                                    elide: Text.ElideRight
+                                                Item {
+                                                    id: shortcutRow
+                                                    required property var modelData
+                                                    width: shortcutGroupColumn.width
+                                                    height: 26
+
+                                                    BarText {
+                                                        anchors.left: parent.left
+                                                        width: 180
+                                                        text: root.highlightMatch(root.shortcutLabel(shortcutRow.modelData),
+                                                            root.shortcutSearchQuery.replace(/\s/g, ""))
+                                                        textFormat: Text.RichText
+                                                        color: "#a7c080"
+                                                        font.bold: true
+                                                    }
+
+                                                    BarText {
+                                                        anchors.left: parent.left
+                                                        anchors.right: parent.right
+                                                        anchors.leftMargin: 190
+                                                        text: `${root.highlightMatch(shortcutRow.modelData.description, root.shortcutSearchQuery)}`
+                                                            + (shortcutRow.modelData.submap === "" ? "" : `  [${shortcutRow.modelData.submap}]`)
+                                                        textFormat: Text.RichText
+                                                        elide: Text.ElideRight
+                                                    }
                                                 }
                                             }
                                         }
@@ -1626,13 +1742,14 @@ ShellRoot {
                         anchors.centerIn: parent
                         visible: root.filteredShortcuts.length === 0
                         text: "No matching shortcuts"
-                        color: "#859289"
+                        color: "#9da9a0"
                     }
                 }
 
                 MouseArea {
                     anchors.fill: parent
                     onPressed: root.closeShortcutOverlay()
+                    onWheel: wheel => shortcutFlick.scrollBy(-wheel.angleDelta.y)
                 }
             }
 
@@ -1652,10 +1769,7 @@ ShellRoot {
         default property alias bodyData: body.data
         readonly property real popupX: Math.max(0, Math.min(barWindow.width - width,
             tabXInBar + tabButton.width / 2 - width / 2))
-        readonly property real tabX: tabXInBar - popupX
-        readonly property real tabWidth: tabButton.width
-        readonly property real bodyTop: barWindow.height - 1
-        readonly property real shoulder: width > tabWidth ? tabButton.radius : 0
+        readonly property real bodyTop: barWindow.height + 4
         signal opened()
 
         anchor.window: barWindow
@@ -1666,141 +1780,77 @@ ShellRoot {
         grabFocus: true
 
         mask: Region {
-            Region {
-                x: popup.tabX
-                width: popup.tabWidth
-                height: popup.bodyTop
-            }
-            Region {
-                y: popup.bodyTop
-                width: popup.width
-                height: popup.height - y
-            }
+            Region { item: buttonCover }
+            Region { item: body }
         }
 
-        Item {
-            id: popupFocus
-            anchors.fill: parent
+        // Invisible cover over the bar button: clicking the button again must close
+        // the popup rather than reach the bar and toggle it straight back open.
+        MouseArea {
+            id: buttonCover
+            x: popup.tabXInBar - popup.popupX
+            width: popup.tabButton.width
+            height: popup.bodyTop
+            cursorShape: Qt.PointingHandCursor
+            onClicked: popup.visible = false
+            onWheel: wheel => popup.tabButton.scrolled(Math.sign(wheel.angleDelta.y))
+        }
+
+        Rectangle {
+            id: body
+            y: popup.bodyTop
+            width: parent.width
+            height: popup.bodyHeight
+            radius: 10
+            color: "#2d353b"
+            border.color: "#4f585e"
+            border.width: 1
             focus: true
             Keys.onEscapePressed: popup.visible = false
-
-            Canvas {
-                id: popupShape
-                anchors.fill: parent
-
-                onPaint: {
-                    const ctx = getContext("2d");
-                    const half = 0.5;
-                    const left = half;
-                    const right = width - half;
-                    const top = popup.bodyTop + half;
-                    const bottom = height - half;
-                    const tabLeft = popup.tabX + half;
-                    const tabRight = popup.tabX + popup.tabWidth - half;
-                    const tabTop = half;
-                    const tabRadius = popup.tabButton.radius;
-                    const bodyRadius = 10;
-                    const leftShoulder = Math.min(popup.shoulder,
-                        Math.max(0, tabLeft - left - bodyRadius));
-                    const rightShoulder = Math.min(popup.shoulder,
-                        Math.max(0, right - bodyRadius - tabRight));
-
-                    ctx.clearRect(0, 0, width, height);
-                    ctx.fillStyle = "#2d353b";
-                    ctx.strokeStyle = "#a7c080";
-                    ctx.beginPath();
-                    ctx.moveTo(left, top + bodyRadius);
-                    ctx.quadraticCurveTo(left, top, left + bodyRadius, top);
-                    ctx.lineTo(tabLeft - leftShoulder, top);
-                    ctx.quadraticCurveTo(tabLeft, top, tabLeft, top - leftShoulder);
-                    ctx.lineTo(tabLeft, tabTop + tabRadius);
-                    ctx.quadraticCurveTo(tabLeft, tabTop, tabLeft + tabRadius, tabTop);
-                    ctx.lineTo(tabRight - tabRadius, tabTop);
-                    ctx.quadraticCurveTo(tabRight, tabTop, tabRight, tabTop + tabRadius);
-                    ctx.lineTo(tabRight, top - rightShoulder);
-                    ctx.quadraticCurveTo(tabRight, top, tabRight + rightShoulder, top);
-                    ctx.lineTo(right - bodyRadius, top);
-                    ctx.quadraticCurveTo(right, top, right, top + bodyRadius);
-                    ctx.lineTo(right, bottom - bodyRadius);
-                    ctx.quadraticCurveTo(right, bottom, right - bodyRadius, bottom);
-                    ctx.lineTo(left + bodyRadius, bottom);
-                    ctx.quadraticCurveTo(left, bottom, left, bottom - bodyRadius);
-                    ctx.closePath();
-                    ctx.fill();
-                    ctx.save();
-                    ctx.clip();
-                    ctx.lineWidth = 2;
-                    ctx.stroke();
-                    ctx.restore();
-                }
-
-                onWidthChanged: requestPaint()
-                onHeightChanged: requestPaint()
-                onVisibleChanged: if (visible) requestPaint()
-            }
-
-            BarText {
-                x: popup.tabX
-                y: Math.round((popup.bodyTop - popup.tabButton.height) / 2)
-                width: popup.tabWidth
-                height: popup.tabButton.height
-                text: popup.tabButton.text
-                horizontalAlignment: Text.AlignHCenter
-            }
-
-            MouseArea {
-                x: popup.tabX
-                width: popup.tabWidth
-                height: popup.bodyTop
-                cursorShape: Qt.PointingHandCursor
-                onClicked: popup.visible = false
-                onWheel: wheel => popup.tabButton.scrolled(Math.sign(wheel.angleDelta.y))
-            }
-
-            Item {
-                id: body
-                x: 1
-                y: popup.bodyTop + 1
-                width: parent.width - 2
-                height: popup.bodyHeight - 2
-            }
         }
 
         onVisibleChanged: {
             if (visible) {
-                popupShape.requestPaint();
-                popupFocus.forceActiveFocus();
+                body.forceActiveFocus();
                 opened();
             }
         }
-        onTabXChanged: popupShape.requestPaint()
-        onTabWidthChanged: popupShape.requestPaint()
     }
 
     component BarText: Text {
         color: "#d3c6aa"
-        font.family: "JetBrainsMonoNL Nerd Font Mono"
+        font.family: "JetBrainsMonoNL Nerd Font"
         font.pixelSize: 13
         verticalAlignment: Text.AlignVCenter
+        textFormat: Text.PlainText
+    }
+
+    // "label value" with the label dimmed; value is StyledText markup.
+    component FieldText: BarText {
+        property string label
+        property string value
+        text: `${root.dim(label)} ${value}`
+        textFormat: Text.StyledText
     }
 
     component WidgetSeparator: BarText {
         y: Math.round((parent.height - height) / 2)
         text: "·"
-        color: "#859289"
+        color: "#9da9a0"
     }
 
     component BarButton: Rectangle {
         id: button
         property alias text: buttonLabel.text
         property bool active: false
+        readonly property alias hovered: buttonMouse.containsMouse
         signal clicked()
         signal scrolled(int direction)
 
         width: buttonLabel.implicitWidth + 12
         height: 24
         radius: 8
-        color: buttonMouse.containsMouse || active ? "#3d484d" : "#003d484d"
+        color: hovered || active ? "#3d484d" : "#003d484d"
 
         Behavior on color {
             ColorAnimation { duration: 100 }
@@ -1809,11 +1859,15 @@ ShellRoot {
         BarText {
             id: buttonLabel
             anchors.centerIn: parent
+            textFormat: Text.StyledText
         }
 
         MouseArea {
             id: buttonMouse
             anchors.fill: parent
+            // Cover the island padding and the gap up to the screen edge.
+            anchors.topMargin: -14
+            anchors.bottomMargin: -4
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: button.clicked()
@@ -1926,8 +1980,9 @@ ShellRoot {
         required property var values
         required property color accent
 
-        BarText {
-            text: `${graphRoot.label} ${graphRoot.value ?? "--"}%`
+        FieldText {
+            label: graphRoot.label
+            value: `${graphRoot.value ?? "--"}%`
         }
 
         Rectangle {
@@ -1975,6 +2030,12 @@ ShellRoot {
                     }
 
                     ctx.stroke();
+
+                    ctx.lineTo(width, height);
+                    ctx.lineTo(width - (samples.length - 1) * width / 119, height);
+                    ctx.closePath();
+                    ctx.fillStyle = Qt.rgba(graphRoot.accent.r, graphRoot.accent.g, graphRoot.accent.b, 0.15);
+                    ctx.fill();
                 }
 
                 onWidthChanged: requestPaint()

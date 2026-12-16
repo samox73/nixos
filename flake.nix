@@ -13,9 +13,14 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     rust-overlay.url = "github:oxalica/rust-overlay";
+    # Local checkout, only present on umbreon; switch to a github: URL once pushed.
+    qmk-viewer = {
+      url = "git+file:///home/samox/Downloads/zsa-layouts/qmk-viewer";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
-  outputs = { nixpkgs, nixpkgs-unstable, nvim-config, home-manager, rust-overlay, ... }:
+  outputs = { nixpkgs, nixpkgs-unstable, nvim-config, home-manager, rust-overlay, qmk-viewer, ... }:
     let
       system = "x86_64-linux";
       pkgs-unstable = import nixpkgs-unstable {
@@ -38,7 +43,7 @@
 	  home-manager.useGlobalPkgs = true;
 	  home-manager.useUserPackages = true;
 	  home-manager.users.samox = import ./home.nix;
-	  home-manager.extraSpecialArgs = { inherit pkgs-unstable nvim-config; hostname = "alakazam"; };
+	  home-manager.extraSpecialArgs = { inherit pkgs-unstable nvim-config qmk-viewer; hostname = "alakazam"; };
 	}
       ];
     };
@@ -56,7 +61,7 @@
 	  home-manager.useGlobalPkgs = true;
 	  home-manager.useUserPackages = true;
 	  home-manager.users.samox = import ./home.nix;
-	  home-manager.extraSpecialArgs = { inherit pkgs-unstable nvim-config; hostname = "umbreon"; };
+	  home-manager.extraSpecialArgs = { inherit pkgs-unstable nvim-config qmk-viewer; hostname = "umbreon"; };
 	}
       ];
     };

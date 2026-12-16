@@ -12,8 +12,30 @@ export module clipboard {
   }
 }
 
+# Manage the current NixOS configuration.
+export module nix {
+  # Rebuild NixOS and activate it live, unless systemd itself changed:
+  # re-executing it under the running uwsm session tears the session down
+  # (back to greetd), so then the new system only becomes the boot default.
+  export def rebuild [] {
+    let flake = ($env.HOME | path join .config/nixos)
+    let new = (^nix build --no-link --print-out-paths $"($flake)#nixosConfigurations.(sys host | get hostname).config.system.build.toplevel" | str trim)
+    let live = (($new | path join systemd | path expand) == ('/run/current-system/systemd' | path expand))
+    nixos-rebuild (if $live { 'switch' } else { 'boot' }) --flake $flake --sudo --no-reexec
+    if not $live { print 'systemd changed: reboot to use the new system' }
+  }
+
+  # Update every flake input, then rebuild and activate NixOS.
+  export def update [] {
+    ^nix flake update --flake ~/.config/nixos
+    rebuild
+  }
+}
+
 # Manage the editable Neovim configuration.
 export module nvim {
+  use nix
+
   export def --wrapped main [...args] {
     ^nvim ...$args
   }
@@ -51,29 +73,18 @@ export module nvim {
 
     ^git -C $repo push
     ^nix flake update nvim-config --flake ~/.config/nixos
-    sudo nixos-rebuild switch --flake ~/.config/nixos
-  }
-}
-
-# Manage the current NixOS configuration.
-export module nix {
-  # Rebuild and activate the current NixOS configuration.
-  export def rebuild [] {
-    nixos-rebuild switch --flake ~/.config/nixos --sudo --no-reexec
-  }
-
-  # Update every flake input, then rebuild and activate NixOS.
-  export def update [] {
-    ^nix flake update --flake ~/.config/nixos
-    sudo nixos-rebuild switch --flake ~/.config/nixos
+    nix rebuild
   }
 }
 
 # Manage PhD files.
 export module phd {
-  # Mirror the local directory to Google Drive, deleting stale remote files.
-  export def sync [] {
-    rclone sync ~/studies/phd gdrive:studies/phd --filter-from ~/studies/phd/.rcloneignore --progress --transfers 8 --checkers 16 --drive-chunk-size 64M
+  # Sync the local directory with Google Drive in both directions.
+  export def sync [
+    --resync # Rebuild the baseline; needed on first run and after editing .rcloneignore.
+  ] {
+    let extra = if $resync { [--resync] } else { [] }
+    ^rclone bisync ~/studies/phd gdrive:studies/phd --filters-file ~/studies/phd/.rcloneignore --progress --transfers 8 --checkers 16 --drive-chunk-size 64M --resilient --recover ...$extra
   }
 }
 
@@ -81,7 +92,8 @@ export module phd {
 export module quickshell {
   # Restart Quickshell with the samox configuration.
   export def reload [] {
-    pkill quickshell; qs --daemonize -c samox
+    try { ^pkill quickshell }
+    ^qs --daemonize -c samox
   }
 }
 
@@ -95,9 +107,14 @@ export module string {
     dst: string
     file?: path
   ] {
-    let src = $src | default ""
-    let dst = $dst | default ""
-    let files = if $all { ls **/* | where type == file | get name } else { [$file] }
+    # rg lists only text files that match, skipping gitignored and hidden ones.
+    let files = if $all {
+      ^rg -l -e $src . | complete | get stdout | lines
+    } else if $file != null {
+      [$file]
+    } else {
+      error make { msg: "pass a file or --all" }
+    }
     let files = if ($exclude | is-not-empty) { $files | where { |f| not ($f =~ $exclude) } } else { $files }
     for f in $files {
       open --raw $f | str replace -a -r $src $dst | save -f $f
@@ -115,9 +132,12 @@ export module zoxide {
 
 # Reload the NixOS configuration and Quickshell together.
 export module system {
+  use nix
+  use quickshell
+
   # Rebuild NixOS, then restart Quickshell.
   export def reload [] {
-    sudo nixos-rebuild switch --flake ~/.config/nixos
-    pkill quickshell; qs --daemonize -c samox
+    nix rebuild
+    quickshell reload
   }
 }

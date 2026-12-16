@@ -1,10 +1,16 @@
-{ hostname, pkgs, lib, config, ... }:
+{ hostname, pkgs, lib, config, qmk-viewer, ... }:
 let
   splitIndicator = pkgs.writeShellScript "hy3-split-indicator" ''
     window=$(${pkgs.hyprland}/bin/hyprctl activewindow -j | ${pkgs.jq}/bin/jq -r .address)
-    ${pkgs.hyprland}/bin/hyprctl dispatch setprop "address:$window" active_border_color "rgb(dce6cc) rgb(dce6cc) rgb(dce6cc) rgb(dce6cc) rgb(dce6cc) rgb(dce6cc) rgb(dce6cc) rgb(dce6cc) rgb(dce6cc) rgb(e67e80) $1"
+    ${pkgs.hyprland}/bin/hyprctl dispatch setprop "address:$window" active_border_color "rgb(a7c080) rgb(a7c080) rgb(a7c080) rgb(a7c080) rgb(a7c080) rgb(a7c080) rgb(a7c080) rgb(a7c080) rgb(a7c080) rgb(e67e80) $1"
     ${pkgs.coreutils}/bin/sleep 1
-    ${pkgs.hyprland}/bin/hyprctl dispatch setprop "address:$window" active_border_color "rgb(dce6cc)"
+    ${pkgs.hyprland}/bin/hyprctl dispatch setprop "address:$window" active_border_color "rgb(a7c080)"
+  '';
+  # rnote errors on a nonexistent path, so create the file on first use.
+  notepad = pkgs.writeShellScript "notepad" ''
+    f="$HOME/notes/scratch.rnote"
+    [ -f "$f" ] || { ${pkgs.coreutils}/bin/mkdir -p "$HOME/notes" && ${pkgs.rnote}/bin/rnote-cli create "$f"; }
+    exec ${pkgs.rnote}/bin/rnote "$f"
   '';
 in {
   programs.hyprlock = {
@@ -250,7 +256,9 @@ in {
         "DP-1,2560x1440@240,1920x0,1"            # Samsung on the right
       ] else [
         "eDP-1,1920x1200@60,0x0,1"                                  # Laptop screen on the left
-        "desc:Lenovo Group Limited P40w-20,5120x2160@60,1920x0,1.33"  # Lenovo P40w-20 ultrawide on the right
+        # Scale must be exactly 4/3: with 1.33 the 3840x1620 logical area only
+        # covers 5107x2155 device pixels, leaving a dead strip right and bottom.
+        "desc:Lenovo Group Limited P40w-20,5120x2160@60,1920x0,1.333333"  # Lenovo P40w-20 ultrawide on the right
       ];
 
       # Environment variables
@@ -292,8 +300,8 @@ in {
         gaps_in = 5;
         gaps_out = 10;
         border_size = 1;
-        "col.active_border" = "rgb(dce6cc)";
-        "col.inactive_border" = "rgb(7a8478)";
+        "col.active_border" = "rgb(a7c080)";
+        "col.inactive_border" = "rgb(4f585e)";
         layout = "hy3";
       };
 
@@ -305,13 +313,13 @@ in {
         tabs.radius = 10;
         tabs.colors = {
           active = "rgba(343f44a0)";
-          active_border = "rgb(dce6cc)";
+          active_border = "rgb(a7c080)";
           active_text = "rgb(d3c6aa)";
           focused = "rgba(2d353b70)";
-          focused_border = "rgb(7a8478)";
+          focused_border = "rgb(4f585e)";
           focused_text = "rgb(d3c6aa)";
           inactive = "rgba(2d353b70)";
-          inactive_border = "rgb(7a8478)";
+          inactive_border = "rgb(4f585e)";
           inactive_text = "rgb(d3c6aa)";
         };
       };
@@ -325,6 +333,7 @@ in {
       # Decoration
       decoration = {
         rounding = 10;
+        shadow.enabled = false;
         blur = {
           size = 12;
           passes = 2;
@@ -358,6 +367,11 @@ in {
           "workspaces, 1, 2, default, slidefade 10%"
         ];
       };
+
+      # Scratchpad notepad: launches rnote whenever toggled while empty
+      workspace = [
+        "special:notes, on-created-empty:${notepad}"
+      ];
 
       # Keybindings
       "$mod" = "ALT";
@@ -446,6 +460,8 @@ in {
         # Applications
         "$mod, i, Open university Firefox, exec, firefox -P uni"
         "$mod SHIFT, i, Open private Firefox, exec, firefox -P private"
+        "$mod, n, Toggle notepad, togglespecialworkspace, notes"
+        "$mod SHIFT, n, Move window to notepad, hy3:movetoworkspace, special:notes"
         "$mod, f, Pick screen color, exec, hyprpicker -a"
         "$mod, c, Copy region screenshot, exec, hyprshot -z -m region --clipboard-only"
 
@@ -466,7 +482,12 @@ in {
 
         # Move all windows from current workspace to another
         "$mod SHIFT, w, Move all windows to another workspace, exec, ~/.config/hypr/move-windows.nu"
+      ] ++ lib.optionals (hostname == "umbreon") [
+        # Keyboard layout overlay (the flake input is a local checkout on umbreon)
+        "$mod SHIFT, slash, Toggle keyboard layout overlay, exec, ${qmk-viewer.packages.${pkgs.stdenv.hostPlatform.system}.default}/bin/qmk-viewer"
       ];
+
+      layerrule = [ "blur on, match:namespace qmk-viewer" ];
 
       # Secondary actions for the documented layout bindings above.
       bind = [

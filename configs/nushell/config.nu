@@ -1,5 +1,8 @@
 $env.config.show_banner = false
-$env.config.history.sync_on_enter = false
+# sqlite writes each command immediately (survives alt-q / SIGHUP);
+# isolation keeps other open terminals' new commands out of up-arrow.
+$env.config.history.file_format = "sqlite"
+$env.config.history.isolation = true
 
 alias ll = ls
 alias l = ls

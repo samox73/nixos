@@ -116,6 +116,11 @@
     ];
   };
 
+  # Claude Science (installed via its own self-updating script into ~/.local/bin)
+  # runs its sandbox only with bwrap/socat from root-owned system dirs like
+  # /run/current-system/sw/bin, never from PATH.
+  environment.systemPackages = with pkgs; [ bubblewrap socat ];
+
   virtualisation.podman = {
     enable = true;
     dockerCompat = true;
@@ -145,6 +150,9 @@
   hardware.bluetooth.enable = true;
   hardware.bluetooth.powerOnBoot = true;
   services.blueman.enable = true;
+
+  # ZSA keyboard udev rules (zapp flashing)
+  hardware.keyboard.zsa.enable = true;
 
   # Allow non-bonded BT HID devices (needed for Wacom Intuos Pro)
   environment.etc."bluetooth/input.conf".text = lib.mkForce ''
@@ -191,6 +199,14 @@
 	user = "greeter";
       };
     };
+  };
+
+  # Printing: CUPS + mDNS discovery of driverless (IPP Everywhere/AirPrint) network printers
+  services.printing.enable = true;
+  services.avahi = {
+    enable = true;
+    nssmdns4 = true;
+    openFirewall = true;
   };
 
   fonts.fontDir.enable = true;
